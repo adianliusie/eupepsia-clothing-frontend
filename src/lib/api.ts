@@ -22,6 +22,7 @@ export type Item = {
   created_at: string;
   customer?: Customer | null;
   order?: { id: string; order_number: string } | null;
+  batch?: string | null; // STK-YYMM-NNN, free stock added together
 };
 /** Identical items shown as one row. */
 export type Line = Item & { quantity: number; items: Item[] };
@@ -105,7 +106,9 @@ export const updateStatus = (id: string, status: Status) =>
 
 export type ItemQuery = { status?: string; undispatched?: boolean; fabric?: Fabric | ""; style?: string; colour?: string; size?: string };
 export const listItems = (query: ItemQuery = {}) => request<{ items: Item[]; total: number }>(`/items${queryString(query)}`);
-export const addStock = (items: NewOrder["items"]) => request<Item[]>("/items", { method: "POST", body: JSON.stringify({ items }) });
+/** Finished pieces, ready now. Lines with a customer become one order per customer; the rest share a stock batch number. */
+export type StockLine = NewOrder["items"][number] & { first_name?: string; last_name?: string };
+export const addStock = (items: StockLine[]) => request<Item[]>("/items", { method: "POST", body: JSON.stringify({ items }) });
 export const updateItems = (ids: string[], change: { status?: Status; note?: string | null }) =>
   request<Item[]>("/items", { method: "PATCH", body: JSON.stringify({ ids, ...change }) });
 

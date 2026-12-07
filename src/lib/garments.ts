@@ -12,6 +12,11 @@ export const productByStyle = (c: Catalogue, style: string) => c.products.find((
 export const colourOf = (c: Catalogue, fabric: Fabric, code: string | null | undefined): Colour | undefined =>
   code ? c.colours[fabric].find((x) => x.code === code) : undefined;
 /** Every size in the catalogue, in catalogue order. */
+/** "3 × Cardigan, Carota, M": what a status change or a dispatch line refers to. */
+export function describePieces(c: Catalogue, piece: { style: string; colour: string; size: string }, n: number) {
+  const p = productByStyle(c, piece.style);
+  return `${n} × ${p?.name ?? piece.style}, ${(p && colourOf(c, p.fabric, piece.colour)?.name) ?? piece.colour}, ${piece.size}`;
+}
 export const allSizes = (c: Catalogue) => [...new Set(c.products.flatMap((p) => p.sizes))];
 
 /**

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createOrder, getCatalogue, listCustomers, money, type Catalogue, type Customer, type Product } from "@/lib/api";
+import { addStock, createOrder, getCatalogue, listCustomers, money, type Catalogue, type Customer, type Product } from "@/lib/api";
 import { Button, Input, Notice, Stepper, Swatch, attention } from "@/components/ui";
 import { Option, SearchIcon, ChevronIcon, menuPanel, useDismiss } from "@/components/Dropdown";
 import { ColourMenu, FabricMenu, GarmentMenu, KnitMenu, SizeMenu } from "@/components/CatalogueMenus";
@@ -11,7 +11,7 @@ import { GarmentIcon } from "@/components/GarmentIcon";
 import { MILL, colourOf, fabricLabel, fabricsOf, fit, garmentsOf, knitsOf, sizesOf, versionFor, type Choice, type Garment } from "@/lib/garments";
 
 // A row starts empty and fills in left to right: garment, fabric, knit, colour, size. A knit that is the only option is picked for you.
-type Row = Choice & { key: number; garment: string | null; quantity: number; note: string; noteOpen: boolean };
+type Row = Choice & { key: number; garment: string | null; quantity: number; note: string; noteOpen: boolean; customer?: CustomerChoice | null };
 // A customer picked from the list has an id; a new one is just a name until the order creates it.
 type CustomerChoice = Pick<Customer, "first_name" | "last_name"> & { id?: string };
 
@@ -19,18 +19,23 @@ const FIELDS = ["garment", "fabric", "knit", "colour", "size"] as const;
 // Desktop: one row. Phone: a card (photo | garment | remove, then fabric · knit, colour · size, then qty · price);
 // the wrappers below are `lg:contents`, so on desktop their children sit in this grid directly.
 const ROW_GRID = "lg:grid-cols-[44px_minmax(0,1fr)_96px_104px_minmax(0,1fr)_76px_80px_28px_72px_28px]";
+// Stock: a customer per row in place of the price.
+const STOCK_GRID = "lg:grid-cols-[44px_minmax(0,1fr)_96px_104px_minmax(0,1fr)_76px_80px_28px_180px_28px]";
 
-let nextKey = 1;
+let nextKey = Date.now(); // not 1, so a hot reload never reuses a key still on screen
 const emptyRow = (): Row => ({ key: nextKey++, garment: null, fabric: null, knit: null, colour: null, size: null, quantity: 1, note: "", noteOpen: false });
 
-export function NewOrder() {
+// mode="stock" is the Stock page's "Add stock": pieces go straight to ready, each row optionally for a customer.
+export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock"; onDone?: (message: string) => void }) {
+  const stock = mode === "stock";
+  const grid = stock ? STOCK_GRID : ROW_GRID;
   const router = useRouter();
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customer, setCustomer] = useState<CustomerChoice | null>(null);
   const [customerMissing, setCustomerMissing] = useState(false);
   const [focusCustomer, setFocusCustomer] = useState(0);
-  const [rows, setRows] = useState<Row[]>([]); // empty until "Add item"
+  const [rows, setRows] = useState<Row[]>(() => [emptyRow()]);
   const [selected, setSelected] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,13 +48,14 @@ export function NewOrder() {
       .catch((): Customer[] => [])
       .then((list) => {
         setCustomers(list);
+        if (stock) return;
         // Pre-fill the last name used in this browser, refreshed from the list when it's there.
         const last = readLastCustomer();
         if (!last) return;
         const known = list.find((c) => (last.id && c.id === last.id) || (c.first_name === last.first_name && c.last_name === last.last_name));
         setCustomer((current) => current ?? known ?? last);
       });
-  }, []);
+  }, [stock]);
 
   const garments = useMemo(() => (catalogue ? garmentsOf(catalogue) : []), [catalogue]);
   // Resolve each row's garment and product once per render, and what it still needs (in fill order).
@@ -60,7 +66,7 @@ export function NewOrder() {
   });
   // "Still needed" list, shown before submitting.
   const todo = [
-    ...(customer ? [] : ["name"]),
+    ...(customer || stock ? [] : ["name"]),
     ...(rows.length ? [] : ["an item"]),
     ...resolved.flatMap((x, i) => (x.missing.length ? [`${rows.length > 1 ? `item ${i + 1}` : "item"}: ${x.missing.join(", ")}`] : [])),
   ];
@@ -83,7 +89,11 @@ export function NewOrder() {
   const total = resolved.reduce((s, x) => s + (x.product?.price ?? 0) * x.row.quantity, 0);
   const preview = resolved.find((x) => x.row.key === selected) ?? resolved[0];
 
+  const lines = () =>
+    resolved.map(({ row, product }) => ({ style: product!.style, knit: row.knit!, colour: row.colour!, size: row.size!, quantity: row.quantity, note: row.note.trim() || undefined }));
+
   async function submit() {
+    if (stock) return submitStock();
     if (!customer) {
       setCustomerMissing(true);
       setFocusCustomer((n) => n + 1);
@@ -96,7 +106,7 @@ export function NewOrder() {
       const order = await createOrder({
         first_name: customer.first_name,
         last_name: customer.last_name,
-        items: resolved.map(({ row, product }) => ({ style: product!.style, knit: row.knit!, colour: row.colour!, size: row.size!, quantity: row.quantity, note: row.note.trim() || undefined })),
+        items: lines(),
       });
       router.push(`/track?placed=${order.id}`);
     } catch (e) {
@@ -105,8 +115,23 @@ export function NewOrder() {
     }
   }
 
+  async function submitStock() {
+    if (todo.length) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await addStock(lines().map((l, i) => ({ ...l, first_name: rows[i].customer?.first_name, last_name: rows[i].customer?.last_name })));
+      const named = new Set(rows.flatMap((r) => (r.customer ? [`${r.customer.first_name} ${r.customer.last_name}`.toLowerCase()] : []))).size;
+      onDone?.(`Added ${pieces} ${pieces === 1 ? "piece" : "pieces"}${named ? `, with ${named} customer ${named === 1 ? "order" : "orders"}` : ""}.`);
+    } catch (e) {
+      setError((e as Error).message);
+      setSubmitting(false);
+    }
+  }
+
   return (
     <>
+      {!stock && (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span id="name-label" className="text-[15px] font-medium">
           Name:
@@ -117,12 +142,13 @@ export function NewOrder() {
           onChange={(c) => {
             setCustomer(c);
             setCustomerMissing(false);
-            saveLastCustomer(c);
+            if (c) saveLastCustomer(c);
           }}
           invalid={customerMissing}
           focusSignal={focusCustomer}
         />
       </div>
+      )}
 
       {!catalogue && !error && <p className="py-16 text-center text-[13.5px] text-muted">Loading catalogue…</p>}
 
@@ -130,7 +156,7 @@ export function NewOrder() {
         <div className="mt-6 flex flex-wrap items-start gap-8 lg:mt-7">
           <section className="flex min-w-0 flex-[999_1_680px] flex-col gap-6">
             <div className="rounded-xl border border-line">
-              <div className={`hidden ${ROW_GRID} items-center gap-2.5 border-b border-line px-3.5 py-2.5 text-[11.5px] font-medium uppercase tracking-[0.05em] text-muted lg:grid`}>
+              <div className={`hidden ${grid} items-center gap-2.5 border-b border-line px-3.5 py-2.5 text-[11.5px] font-medium uppercase tracking-[0.05em] text-muted lg:grid`}>
                 <span />
                 <span>Garment</span>
                 <span>Fabric</span>
@@ -139,14 +165,14 @@ export function NewOrder() {
                 <span>Size</span>
                 <span>Qty</span>
                 <span />
-                <span className="text-right">Price</span>
+                <span className={stock ? "" : "text-right"}>{stock ? "For customer" : "Price"}</span>
                 <span />
               </div>
 
               {resolved.map(({ row: r, garment: g, product: p, next }) => (
                 <div
                   key={r.key}
-                  className={`grid grid-cols-[44px_minmax(0,1fr)_28px] items-center gap-2.5 border-b border-line px-3.5 py-3 lg:py-2.5 ${ROW_GRID} ${r.key === preview?.row.key ? "bg-tint" : "bg-white"}`}
+                  className={`grid grid-cols-[44px_minmax(0,1fr)_28px] items-center gap-2.5 border-b border-line px-3.5 py-3 lg:py-2.5 ${grid} ${r.key === preview?.row.key ? "bg-tint" : "bg-white"}`}
                 >
                   <button type="button" aria-label="Preview item" onClick={() => setSelected(r.key)} className="h-11 w-11 overflow-hidden rounded-lg">
                     {g ? (
@@ -210,7 +236,11 @@ export function NewOrder() {
                       <NoteIcon />
                       {r.note && !r.noteOpen && <span className="absolute bottom-1 left-0.5 h-1.5 w-1.5 rounded-full bg-azure" />}
                     </button>
-                    <span className={`ml-auto text-right text-[14.5px] font-semibold lg:ml-0 ${p ? "" : "text-muted/50"}`}>{p ? money(p.price * r.quantity) : "—"}</span>
+                    {stock ? (
+                      <CustomerPicker customers={customers} value={r.customer ?? null} onChange={(c) => update(r.key, (row) => ({ ...row, customer: c }))} invalid={false} focusSignal={0} optional />
+                    ) : (
+                      <span className={`ml-auto text-right text-[14.5px] font-semibold lg:ml-0 ${p ? "" : "text-muted/50"}`}>{p ? money(p.price * r.quantity) : "—"}</span>
+                    )}
                   </div>
                   </div>
 
@@ -264,7 +294,7 @@ export function NewOrder() {
                     <span className="font-semibold">Still needed:</span> {todo.join(" · ")}
                   </>
                 ) : (
-                  "✓ Ready to place"
+                  stock ? "✓ Ready to add" : "✓ Ready to place"
                 )}
               </p>
               <span className="text-[13.5px] text-muted">
@@ -272,12 +302,12 @@ export function NewOrder() {
               </span>
               <span className="text-[26px] font-semibold tracking-tight">{money(total)}</span>
               <Button onClick={submit} disabled={submitting} className="h-12 w-full px-7 text-[15px] sm:w-auto">
-                {submitting ? "Placing order…" : "Place order"}
+                {stock ? (submitting ? "Adding…" : `Add ${pieces} to stock`) : submitting ? "Placing order…" : "Place order"}
               </Button>
             </div>
           </section>
 
-          {preview && <Preview catalogue={catalogue} garment={preview.garment} product={preview.product} row={preview.row} index={resolved.indexOf(preview) + 1} />}
+          {preview && !stock && <Preview catalogue={catalogue} garment={preview.garment} product={preview.product} row={preview.row} index={resolved.indexOf(preview) + 1} />}
         </div>
       )}
     </>
@@ -371,12 +401,14 @@ function CustomerPicker({
   onChange,
   invalid,
   focusSignal,
+  optional,
 }: {
   customers: Customer[];
   value: CustomerChoice | null;
-  onChange: (c: CustomerChoice) => void;
+  onChange: (c: CustomerChoice | null) => void;
   invalid: boolean;
   focusSignal: number;
+  optional?: boolean; // the compact per-row picker on Add stock: offers "No customer" and doesn't grab focus
 }) {
   const [changing, setChanging] = useState(false); // a customer is set but the box is open to change it
   const [open, setOpen] = useState(false);
@@ -388,9 +420,11 @@ function CustomerPicker({
 
   // Focus on load, and again when "Place order" finds no customer.
   useEffect(() => {
+    if (optional) return;
     const id = requestAnimationFrame(() => input.current?.focus());
     return () => cancelAnimationFrame(id);
-  }, [focusSignal]);
+  }, [focusSignal, optional]);
+  const box = optional ? "h-11 text-[14px]" : "h-12 sm:w-[360px] text-[16px]";
 
   useDismiss(ref, open, () => {
     setOpen(false);
@@ -407,7 +441,7 @@ function CustomerPicker({
     setOpen(true);
   }
 
-  function pick(c: CustomerChoice) {
+  function pick(c: CustomerChoice | null) {
     onChange(c);
     setOpen(false);
     setQ("");
@@ -416,7 +450,7 @@ function CustomerPicker({
   }
 
   return (
-    <div ref={ref} className="relative min-w-0 flex-1 sm:flex-none">
+    <div ref={ref} className={`relative min-w-0 flex-1 ${optional ? "" : "sm:flex-none"}`}>
       {!showInput && value ? (
         <button
           type="button"
@@ -426,7 +460,7 @@ function CustomerPicker({
             setOpen(true);
             requestAnimationFrame(() => input.current?.focus());
           }}
-          className="flex h-12 w-full items-center gap-2.5 rounded-lg border border-edge bg-white px-3 text-left sm:w-[360px] text-[16px] font-medium text-ink hover:border-ink focus:border-azure focus:outline-none focus:ring-1 focus:ring-azure"
+          className={`flex ${box} w-full items-center gap-2.5 rounded-lg border border-edge bg-white px-3 text-left font-medium text-ink hover:border-ink focus:border-azure focus:outline-none focus:ring-1 focus:ring-azure`}
         >
           <span className="grid h-7 w-7 flex-none place-items-center rounded-full bg-sky text-[11px] font-semibold text-azure-deep">{initials(value)}</span>
           <span className="min-w-0 flex-1 truncate">
@@ -436,8 +470,8 @@ function CustomerPicker({
         </button>
       ) : (
         <label
-          data-attention={!value && !invalid}
-          className={`flex h-12 w-full items-center gap-2.5 rounded-lg border bg-white px-3.5 sm:w-[360px] focus-within:ring-1 ${attention} ${
+          data-attention={!value && !invalid && !optional}
+          className={`flex ${box} w-full items-center gap-2.5 rounded-lg border bg-white px-3.5 focus-within:ring-1 ${attention} ${
             invalid ? "border-danger ring-1 ring-danger focus-within:ring-danger" : "border-edge focus-within:border-azure focus-within:ring-azure"
           }`}
         >
@@ -460,10 +494,10 @@ function CustomerPicker({
                 else if (!matches.length && query) startCreate();
               }
             }}
-            aria-labelledby="name-label"
+            {...(optional ? { "aria-label": "Customer for this item" } : { "aria-labelledby": "name-label" })}
             aria-invalid={invalid}
-            placeholder="Search or add a name"
-            className="min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-muted/80"
+            placeholder={optional ? "Stock" : "Search or add a name"}
+            className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted/80"
           />
         </label>
       )}
@@ -471,7 +505,7 @@ function CustomerPicker({
       {invalid && showInput && !open && <p className="mt-1.5 text-[13px] text-danger">Choose a name for this order.</p>}
 
       {open && (
-        <div className={`${menuPanel} w-full sm:w-[360px]`}>
+        <div className={optional ? `${menuPanel.replace("left-0", "right-0")} w-[280px]` : `${menuPanel} w-full sm:w-[360px]`}>
           {creating ? (
             <form
               className="flex flex-col gap-2.5 p-1.5"
@@ -496,6 +530,11 @@ function CustomerPicker({
             </form>
           ) : (
             <>
+              {optional && (
+                <Option selected={!value} onClick={() => pick(null)} className="mb-1 border-b border-line py-2 text-[14px]">
+                  No customer (free stock)
+                </Option>
+              )}
               {matches.map((c) => (
                 <Option key={c.id} selected={value?.id === c.id} onClick={() => pick(c)} className="py-2 text-[14px]">
                   <span className="grid h-[26px] w-[26px] flex-none place-items-center rounded-full bg-sky text-[10px] font-semibold text-azure-deep">{initials(c)}</span>

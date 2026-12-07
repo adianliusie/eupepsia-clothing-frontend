@@ -9,9 +9,10 @@ import { ColourMenu, FabricMenu, GarmentMenu, SizeMenu } from "@/components/Cata
 import { Dropdown, Option } from "@/components/Dropdown";
 import { FABRICS, allSizes, colourOf, fabricsOf, fit, garmentsOf, knitLabel, productByStyle, sizesOf, type Choice } from "@/lib/garments";
 
-const OPEN = "ordered";
+const OPEN = "ordered,ready"; // everything not yet delivered or cancelled
 const STATUS_TABS: { value: string; label: string }[] = [
-  { value: OPEN, label: "Ordered" },
+  { value: OPEN, label: "Pending" },
+  { value: "ordered", label: "Ordered" },
   { value: "ready", label: "Ready" },
   { value: "delivered", label: "Delivered" },
   { value: "cancelled", label: "Cancelled" },
@@ -163,7 +164,7 @@ export function OrdersList() {
                 {c && <Swatch hex={c.hex} size={12} />}
                 <span className="text-ink">{p?.name ?? i.style}</span>
                 <span>
-                  {c ? `${c.name} ${i.colour}` : i.colour} · {i.size}
+                  {c?.name ?? i.colour} · {i.size}
                   {catalogue && i.knit && ` · ${knitLabel(catalogue, i.knit)}`}
                   {i.quantity > 1 ? ` · ×${i.quantity}` : ""}
                 </span>
@@ -332,7 +333,7 @@ export function OrdersList() {
                   <Link href={`/track/${o.id}`} className="font-semibold hover:text-azure">
                     {o.order_number}
                   </Link>
-                  <StatusSelect value={o.status} busy={busy === o.id} onChange={(s) => changeStatus(o, s)} />
+                  <StatusSelect value={o.status} busy={busy === o.id} what={`Every item in order ${o.order_number}`} onChange={(s) => changeStatus(o, s)} />
                 </div>
                 <div className="mt-1 flex items-baseline justify-between gap-3">
                   <button type="button" onClick={customerOf(o).show} className="truncate text-left hover:text-azure">
@@ -378,7 +379,7 @@ export function OrdersList() {
                     <td className="py-3 pr-4 text-muted">{itemLines(o, "whitespace-nowrap")}</td>
                     <td className="py-3 pr-4 text-right whitespace-nowrap font-medium">{money(o.total)}</td>
                     <td className="py-3">
-                      <StatusSelect value={o.status} busy={busy === o.id} onChange={(s) => changeStatus(o, s)} />
+                      <StatusSelect value={o.status} busy={busy === o.id} what={`Every item in order ${o.order_number}`} onChange={(s) => changeStatus(o, s)} />
                     </td>
                   </tr>
                 );
@@ -391,7 +392,7 @@ export function OrdersList() {
 
       {page && page.items.length === 0 && !loading && (
         <div className="py-16 text-center text-[13.5px] text-muted">
-          {filtersOn || status !== OPEN ? "Nothing matches these filters." : "No orders waiting to be made."}{" "}
+          {filtersOn || status !== OPEN ? "Nothing matches these filters." : "No pending orders."}{" "}
           {!filtersOn && status === OPEN && (
             <Link href="/orders" className="font-medium text-azure hover:underline">
               Place one

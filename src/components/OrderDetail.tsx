@@ -53,7 +53,7 @@ export function OrderDetail({ id }: { id: string }) {
           <span className={eyebrow}>Order</span>
           <h1 className="mt-1 text-[32px] font-normal sm:text-[40px] leading-[1.05] tracking-[-0.02em]">{order.order_number}</h1>
         </div>
-        <StatusSelect value={order.status} busy={busy} onChange={changeStatus} />
+        <StatusSelect value={order.status} busy={busy} what={`Every item in order ${order.order_number}`} onChange={changeStatus} />
       </div>
 
       <dl className="mt-6 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-line pt-5 md:mt-8 md:grid-cols-3 md:gap-6 md:pt-6">

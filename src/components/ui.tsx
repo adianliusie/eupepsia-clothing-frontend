@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode, InputHTMLAttributes } from "react";
+import { useState, type ReactNode, type InputHTMLAttributes } from "react";
+import { createPortal } from "react-dom";
 import { STATUSES, type Status } from "@/lib/api";
 
 /** Amber "fill this in next" look, switched on with `data-attention="true"`. A variant, so it wins over the base border and background. */
@@ -45,21 +46,45 @@ const statusStyle: Record<Status, string> = {
   delivered: "bg-ink text-white",
 };
 
-export function StatusSelect({ value, onChange, busy }: { value: Status; onChange: (s: Status) => void; busy?: boolean }) {
+export function StatusPill({ status }: { status: Status }) {
+  return <span className={`inline-flex h-7 items-center rounded-full px-3 text-[13px] font-medium capitalize ${statusStyle[status]}`}>{status}</span>;
+}
+
+/** Every change is confirmed first. `what` names the thing being moved, e.g. "3 × Cardigan, Carota, M". */
+export function StatusSelect({ value, onChange, busy, what }: { value: Status; onChange: (s: Status) => void; busy?: boolean; what?: string }) {
+  const [next, setNext] = useState<Status | null>(null);
   return (
-    <select
-      value={value}
-      disabled={busy}
-      onChange={(e) => onChange(e.target.value as Status)}
-      onClick={(e) => e.stopPropagation()}
-      className={`h-8 cursor-pointer appearance-none rounded-full border-0 py-0 px-3 text-[13px] font-medium capitalize outline-none ring-azure focus:ring-2 disabled:opacity-50 ${statusStyle[value]}`}
-    >
-      {STATUSES.map((s) => (
-        <option key={s} value={s} className="text-ink">
-          {s}
-        </option>
-      ))}
-    </select>
+    <>
+      <select
+        value={value}
+        disabled={busy}
+        onChange={(e) => setNext(e.target.value as Status)}
+        onClick={(e) => e.stopPropagation()}
+        className={`h-8 cursor-pointer appearance-none rounded-full border-0 py-0 px-3 text-[13px] font-medium capitalize outline-none ring-azure focus:ring-2 disabled:opacity-50 ${statusStyle[value]}`}
+      >
+        {STATUSES.map((s) => (
+          <option key={s} value={s} className="text-ink">
+            {s}
+          </option>
+        ))}
+      </select>
+      {next && (
+        <Confirm
+          title="Change status?"
+          action={`Mark ${next}`}
+          onCancel={() => setNext(null)}
+          onConfirm={() => {
+            setNext(null);
+            onChange(next);
+          }}
+        >
+          {what && <p className="mb-3 text-ink">{what}</p>}
+          <p className="flex items-center gap-2">
+            <StatusPill status={value} /> → <StatusPill status={next} />
+          </p>
+        </Confirm>
+      )}
+    </>
   );
 }
 
@@ -115,4 +140,42 @@ export const tab = (on: boolean) =>
 
 export function Swatch({ hex, size = 22 }: { hex: string; size?: number }) {
   return <span aria-hidden className="inline-block flex-none rounded-[5px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.14)]" style={{ background: hex, width: size, height: size }} />;
+}
+
+/** A centred panel over the page. Closes only from its own ✕, so a stray click can't lose what was filled in. */
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 overflow-y-auto bg-ink/30 px-4 py-6 md:py-14">
+      <div className="mx-auto w-full max-w-[1200px] rounded-2xl bg-white p-5 shadow-[0_24px_60px_-16px_rgba(16,33,63,0.35)] md:p-7">
+        <div className="mb-5 flex items-center justify-between gap-4">
+          <h2 className="text-[22px] font-normal tracking-[-0.01em]">{title}</h2>
+          <button type="button" aria-label="Close" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-lg text-muted hover:bg-tint hover:text-ink">
+            ✕
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** A small yes/no dialog. Rendered at the body so it can be opened from inside table rows and links. */
+export function Confirm({ title, action, children, busy, onConfirm, onCancel }: { title: string; action: string; children?: ReactNode; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className="fixed inset-0 z-50 grid place-items-center bg-ink/30 px-4">
+      <div className="w-full max-w-[420px] rounded-2xl bg-white p-5 text-left shadow-[0_24px_60px_-16px_rgba(16,33,63,0.35)]">
+        <h2 className="text-[19px] font-medium tracking-[-0.01em] text-ink">{title}</h2>
+        {children && <div className="mt-2 text-[14px] font-normal text-muted">{children}</div>}
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button autoFocus disabled={busy} onClick={onConfirm}>
+            {action}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
 }
