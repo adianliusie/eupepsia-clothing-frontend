@@ -31,6 +31,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/track" className="inline-flex min-h-10 items-center hover:text-azure">
                 Track orders
               </Link>
+              <Link href="/stock" className="inline-flex min-h-10 items-center hover:text-azure">
+                Stock
+              </Link>
+              <Link href="/dispatch" className="inline-flex min-h-10 items-center hover:text-azure">
+                Dispatch
+              </Link>
             </nav>
           </div>
         </header>

@@ -39,11 +39,10 @@ export function Button({
 }
 
 const statusStyle: Record<Status, string> = {
-  pending: "bg-pla-bg text-pla-fg",
-  processing: "bg-sky text-azure-deep",
-  complete: "bg-est-bg text-est-fg",
-  delivered: "bg-ink text-white",
+  ordered: "bg-pla-bg text-pla-fg",
+  ready: "bg-est-bg text-est-fg",
   cancelled: "bg-unp-bg text-unp-fg",
+  delivered: "bg-ink text-white",
 };
 
 export function StatusSelect({ value, onChange, busy }: { value: Status; onChange: (s: Status) => void; busy?: boolean }) {
@@ -110,6 +109,9 @@ export function Stepper({ value, onChange, max }: { value: number; onChange: (n:
     </div>
   );
 }
+
+export const tab = (on: boolean) =>
+  `inline-flex h-8 items-center rounded-lg px-3 text-[13.5px] font-medium ${on ? "bg-ink text-white" : "text-muted hover:bg-tint hover:text-ink"}`;
 
 export function Swatch({ hex, size = 22 }: { hex: string; size?: number }) {
   return <span aria-hidden className="inline-block flex-none rounded-[5px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.14)]" style={{ background: hex, width: size, height: size }} />;

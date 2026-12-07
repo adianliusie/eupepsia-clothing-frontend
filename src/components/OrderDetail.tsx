@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { formatDate, getCatalogue, getOrder, money, updateStatus, type Catalogue, type Order, type Status, type OrderItem, type Product, type Colour } from "@/lib/api";
+import { formatDate, getCatalogue, getOrder, linesOf, money, updateStatus, type Catalogue, type Order, type Status, type Line, type Product, type Colour } from "@/lib/api";
 import { Button, Notice, StatusSelect, Swatch } from "@/components/ui";
 import { eyebrow } from "@/lib/styles";
 import { colourOf, fabricLabel, productByStyle } from "@/lib/garments";
@@ -38,7 +38,7 @@ export function OrderDetail({ id }: { id: string }) {
   if (error && !order) return <Notice>{error}</Notice>;
   if (!order || !catalogue) return <p className="py-16 text-center text-sm text-muted">Loading order…</p>;
 
-  const lines = order.items.map((i) => {
+  const lines = linesOf(order.items).map((i) => {
     const p = productByStyle(catalogue, i.style);
     return { i, p, c: p && colourOf(catalogue, p.fabric, i.colour) };
   });
@@ -78,8 +78,8 @@ export function OrderDetail({ id }: { id: string }) {
         {lines.map(({ i, p, c }, idx) => (
           <li key={idx} className="border-b border-line py-3.5">
             <div className="flex items-start justify-between gap-3">
-              <ItemName item={i} product={p} />
-              <span className="whitespace-nowrap font-medium">{money(i.line_total)}</span>
+              <ItemName item={i} product={p} order={order} />
+              <span className="whitespace-nowrap font-medium">{money(i.unit_price * i.quantity)}</span>
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[14px] text-muted">
               <ItemColour item={i} colour={c} swatch={16} />
@@ -112,7 +112,7 @@ export function OrderDetail({ id }: { id: string }) {
           {lines.map(({ i, p, c }, idx) => (
             <tr key={idx} className="border-t border-line">
               <td className="py-3.5 pr-4">
-                <ItemName item={i} product={p} />
+                <ItemName item={i} product={p} order={order} />
                 {i.note && <p className="mt-1 text-[13.5px] italic text-muted">“{i.note}”</p>}
               </td>
               <td className="py-3.5 pr-4 text-muted">
@@ -123,7 +123,7 @@ export function OrderDetail({ id }: { id: string }) {
               <td className="py-3.5 pr-4 text-muted">{i.size}</td>
               <td className="py-3.5 pr-4 text-right">{i.quantity}</td>
               <td className="py-3.5 pr-4 text-right text-muted">{money(i.unit_price)}</td>
-              <td className="py-3.5 text-right font-medium">{money(i.line_total)}</td>
+              <td className="py-3.5 text-right font-medium">{money(i.unit_price * i.quantity)}</td>
             </tr>
           ))}
         </tbody>
@@ -154,19 +154,21 @@ export function OrderDetail({ id }: { id: string }) {
 }
 
 // How an item reads, shared by the phone list and the desktop table.
-function ItemName({ item, product }: { item: OrderItem; product: Product | undefined }) {
+function ItemName({ item, product, order }: { item: Line; product: Product | undefined; order: Order }) {
   return (
     <div>
       <div className="font-medium">{product?.name ?? item.style}</div>
       <div className="mt-0.5 text-[13px] text-muted">
         {product && `${fabricLabel(product.fabric)} · `}
         {item.style}
+        {item.knit && <span className="capitalize"> · {item.knit}</span>}
+        {item.status !== order.status && <span className="capitalize text-ink"> · {item.status}</span>}
       </div>
     </div>
   );
 }
 
-function ItemColour({ item, colour, swatch }: { item: OrderItem; colour: Colour | undefined; swatch: number }) {
+function ItemColour({ item, colour, swatch }: { item: Line; colour: Colour | undefined; swatch: number }) {
   return (
     <>
       {colour && <Swatch hex={colour.hex} size={swatch} />}

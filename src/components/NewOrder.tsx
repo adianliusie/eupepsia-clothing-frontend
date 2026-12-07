@@ -5,23 +5,23 @@ import { useRouter } from "next/navigation";
 import { createOrder, getCatalogue, listCustomers, money, type Catalogue, type Customer, type Product } from "@/lib/api";
 import { Button, Input, Notice, Stepper, Swatch, attention } from "@/components/ui";
 import { Option, SearchIcon, ChevronIcon, menuPanel, useDismiss } from "@/components/Dropdown";
-import { ColourMenu, FabricMenu, GarmentMenu, SizeMenu } from "@/components/CatalogueMenus";
+import { ColourMenu, FabricMenu, GarmentMenu, KnitMenu, SizeMenu } from "@/components/CatalogueMenus";
 import { GarmentPhoto } from "@/components/GarmentPhoto";
 import { GarmentIcon } from "@/components/GarmentIcon";
-import { MILL, colourOf, fabricLabel, fabricsOf, fit, garmentsOf, sizesOf, versionFor, type Choice, type Garment } from "@/lib/garments";
+import { MILL, colourOf, fabricLabel, fabricsOf, fit, garmentsOf, knitsOf, sizesOf, versionFor, type Choice, type Garment } from "@/lib/garments";
 
-// A row starts empty and fills in left to right: garment, fabric, colour, size.
+// A row starts empty and fills in left to right: garment, fabric, knit, colour, size. A knit that is the only option is picked for you.
 type Row = Choice & { key: number; garment: string | null; quantity: number; note: string; noteOpen: boolean };
 // A customer picked from the list has an id; a new one is just a name until the order creates it.
 type CustomerChoice = Pick<Customer, "first_name" | "last_name"> & { id?: string };
 
-const FIELDS = ["garment", "fabric", "colour", "size"] as const;
-// Desktop: one 8-column row. Phone: a card (photo | garment | remove, then fabric · colour, then size · qty · price);
+const FIELDS = ["garment", "fabric", "knit", "colour", "size"] as const;
+// Desktop: one row. Phone: a card (photo | garment | remove, then fabric · knit, colour · size, then qty · price);
 // the wrappers below are `lg:contents`, so on desktop their children sit in this grid directly.
-const ROW_GRID = "lg:grid-cols-[44px_minmax(0,1fr)_96px_minmax(0,1fr)_76px_80px_28px_72px_28px]";
+const ROW_GRID = "lg:grid-cols-[44px_minmax(0,1fr)_96px_104px_minmax(0,1fr)_76px_80px_28px_72px_28px]";
 
 let nextKey = 1;
-const emptyRow = (): Row => ({ key: nextKey++, garment: null, fabric: null, colour: null, size: null, quantity: 1, note: "", noteOpen: false });
+const emptyRow = (): Row => ({ key: nextKey++, garment: null, fabric: null, knit: null, colour: null, size: null, quantity: 1, note: "", noteOpen: false });
 
 export function NewOrder() {
   const router = useRouter();
@@ -56,7 +56,7 @@ export function NewOrder() {
   const resolved = rows.map((r) => {
     const garment = garments.find((g) => g.id === r.garment) ?? null;
     const missing = FIELDS.filter((f) => !r[f]);
-    return { row: r, garment, product: versionFor(garment, r.fabric), missing, next: missing[0] };
+    return { row: r, garment, product: versionFor(garment, r.fabric, r.knit), missing, next: missing[0] };
   });
   // "Still needed" list, shown before submitting.
   const todo = [
@@ -96,7 +96,7 @@ export function NewOrder() {
       const order = await createOrder({
         first_name: customer.first_name,
         last_name: customer.last_name,
-        items: resolved.map(({ row, product }) => ({ style: product!.style, colour: row.colour!, size: row.size!, quantity: row.quantity, note: row.note.trim() || undefined })),
+        items: resolved.map(({ row, product }) => ({ style: product!.style, knit: row.knit!, colour: row.colour!, size: row.size!, quantity: row.quantity, note: row.note.trim() || undefined })),
       });
       router.push(`/track?placed=${order.id}`);
     } catch (e) {
@@ -134,6 +134,7 @@ export function NewOrder() {
                 <span />
                 <span>Garment</span>
                 <span>Fabric</span>
+                <span>Knit</span>
                 <span>Colour</span>
                 <span>Size</span>
                 <span>Qty</span>
@@ -171,6 +172,14 @@ export function NewOrder() {
                     disabled={!g}
                     attention={next === "fabric"}
                     onPick={(f) => update(r.key, (row) => settle({ ...row, fabric: f }))}
+                  />
+                  <KnitMenu
+                    catalogue={catalogue}
+                    knits={g && r.fabric ? knitsOf(g, r.fabric) : []}
+                    value={r.knit ?? null}
+                    disabled={!r.fabric}
+                    attention={next === "knit"}
+                    onPick={(k) => update(r.key, (row) => settle({ ...row, knit: k }))}
                   />
                   <ColourMenu
                     placeholder="Colour"

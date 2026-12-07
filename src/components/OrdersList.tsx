@@ -3,18 +3,16 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { formatDate, getCatalogue, getOrder, listOrders, money, updateStatus, type Catalogue, type Order, type OrderQuery, type Page, type Status } from "@/lib/api";
+import { formatDate, getCatalogue, getOrder, linesOf, listOrders, money, updateStatus, type Catalogue, type Order, type OrderQuery, type Page, type Status } from "@/lib/api";
 import { Button, Notice, PageHead, StatusSelect, Swatch, control } from "@/components/ui";
 import { ColourMenu, FabricMenu, GarmentMenu, SizeMenu } from "@/components/CatalogueMenus";
 import { Dropdown, Option } from "@/components/Dropdown";
-import { FABRICS, allSizes, colourOf, fabricsOf, fit, garmentsOf, productByStyle, sizesOf, type Choice } from "@/lib/garments";
+import { FABRICS, allSizes, colourOf, fabricsOf, fit, garmentsOf, knitLabel, productByStyle, sizesOf, type Choice } from "@/lib/garments";
 
-const OPEN = "pending,processing";
+const OPEN = "ordered";
 const STATUS_TABS: { value: string; label: string }[] = [
-  { value: OPEN, label: "Open" },
-  { value: "pending", label: "Pending" },
-  { value: "processing", label: "Processing" },
-  { value: "complete", label: "Complete" },
+  { value: OPEN, label: "Ordered" },
+  { value: "ready", label: "Ready" },
   { value: "delivered", label: "Delivered" },
   { value: "cancelled", label: "Cancelled" },
   { value: "all", label: "All" },
@@ -153,11 +151,11 @@ export function OrdersList() {
 
   // Garment lines for one order, shared by the desktop table and the phone cards.
   const itemLines = (o: Order, lineClass = "") => {
-    const qty = o.items.reduce((n, i) => n + i.quantity, 0);
+    const lines = linesOf(o.items);
     return (
       <>
         <ul className="flex flex-col gap-0.5">
-          {o.items.map((i, idx) => {
+          {lines.map((i, idx) => {
             const p = catalogue && productByStyle(catalogue, i.style);
             const c = p ? colourOf(catalogue, p.fabric, i.colour) : undefined;
             return (
@@ -166,14 +164,16 @@ export function OrdersList() {
                 <span className="text-ink">{p?.name ?? i.style}</span>
                 <span>
                   {c ? `${c.name} ${i.colour}` : i.colour} · {i.size}
+                  {catalogue && i.knit && ` · ${knitLabel(catalogue, i.knit)}`}
                   {i.quantity > 1 ? ` · ×${i.quantity}` : ""}
                 </span>
+                {i.status !== o.status && <span className="capitalize text-est-fg">{i.status}</span>}
                 {i.note && <span className="w-full italic">“{i.note}”</span>}
               </li>
             );
           })}
         </ul>
-        {qty > 1 && o.items.length > 1 && <span className="text-[12px] text-muted/70">{qty} pieces</span>}
+        {lines.length > 1 && <span className="text-[12px] text-muted/70">{o.items.length} pieces</span>}
       </>
     );
   };
@@ -214,22 +214,26 @@ export function OrdersList() {
         }
       />
 
-      <div className="flex flex-wrap items-center gap-1 border-y border-line py-2.5">
-        {STATUS_TABS.map((t) => (
-          <button
-            key={t.value}
-            type="button"
-            onClick={() => setStatus(t.value)}
-            className={`inline-flex h-8 items-center rounded-lg px-3 text-[13.5px] font-medium ${t.value === status ? "bg-ink text-white" : "text-muted hover:bg-tint hover:text-ink"}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
       {catalogue && (
-        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-[minmax(200px,1.2fr)_minmax(0,1.4fr)_120px_minmax(0,1.1fr)_104px_auto] [&>*:nth-child(-n+2)]:col-span-2 lg:[&>*:nth-child(-n+2)]:col-span-1">
+        // One line on desktop: search, status, garment, fabric, colour, size, clear. Phones: search on its own, then two per row.
+        <div className="grid grid-cols-2 gap-2 border-y border-line py-2.5 lg:grid-cols-[minmax(170px,1.2fr)_124px_minmax(0,1.3fr)_124px_minmax(0,1fr)_112px_auto] [&>*:first-child]:col-span-2 lg:[&>*:first-child]:col-span-1">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or order number" className={control} />
+          <Dropdown label="Status" trigger={<span className="truncate">{STATUS_TABS.find((x) => x.value === status)?.label ?? status}</span>} menuClassName="w-[160px]">
+            {(close) =>
+              STATUS_TABS.map((x) => (
+                <Option
+                  key={x.value}
+                  selected={x.value === status}
+                  onClick={() => {
+                    setStatus(x.value);
+                    close();
+                  }}
+                >
+                  {x.label}
+                </Option>
+              ))
+            }
+          </Dropdown>
           <GarmentMenu garments={garments} value={garment} onPick={(g) => refine(g?.id ?? null, choice)} placeholder="Any garment" anyLabel="Any garment" />
           <FabricMenu value={fabric} available={garment ? fabricsOf(garment) : FABRICS} onPick={(f) => refine(garmentId, { ...choice, fabric: f })} placeholder="Any fabric" anyLabel="Any fabric" />
           <ColourMenu
@@ -387,7 +391,7 @@ export function OrdersList() {
 
       {page && page.items.length === 0 && !loading && (
         <div className="py-16 text-center text-[13.5px] text-muted">
-          {filtersOn || status !== OPEN ? "Nothing matches these filters." : "No open orders."}{" "}
+          {filtersOn || status !== OPEN ? "Nothing matches these filters." : "No orders waiting to be made."}{" "}
           {!filtersOn && status === OPEN && (
             <Link href="/orders" className="font-medium text-azure hover:underline">
               Place one

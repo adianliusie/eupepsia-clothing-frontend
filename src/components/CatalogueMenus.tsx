@@ -1,11 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { Catalogue, Fabric } from "@/lib/api";
+import type { Catalogue, Fabric, Knit } from "@/lib/api";
 import { Dropdown, GroupHeading, Option, Placeholder, SearchIcon, hasFinePointer } from "@/components/Dropdown";
 import { GarmentPhoto } from "@/components/GarmentPhoto";
 import { Swatch } from "@/components/ui";
-import { FABRICS, typesOf, colourOf, fabricLabel, sizeLabel, type Garment } from "@/lib/garments";
+import { FABRICS, typesOf, colourOf, fabricLabel, knitLabel, sizeLabel, type Garment } from "@/lib/garments";
 
 // The order form and the /track filters share these. Pass `anyLabel` to offer a "clear" option first (filters do).
 
@@ -117,6 +117,51 @@ export function FabricMenu({
               <Option key={f} selected={f === value} disabled={!available.includes(f)} onClick={pick(f)}>
                 {fabricLabel(f)}
                 {!available.includes(f) && <span className="ml-auto text-[12px] font-normal">n/a</span>}
+              </Option>
+            ))}
+          </>
+        );
+      }}
+    </Dropdown>
+  );
+}
+
+export function KnitMenu({
+  catalogue,
+  knits,
+  value,
+  onPick,
+  disabled,
+  placeholder = "Knit",
+  anyLabel,
+  attention,
+}: {
+  catalogue: Catalogue;
+  knits: Knit[];
+  value: Knit | null;
+  onPick: (k: Knit | null) => void;
+  disabled?: boolean;
+  placeholder?: string;
+  anyLabel?: string;
+  attention?: boolean;
+}) {
+  return (
+    <Dropdown label="Knit" attention={attention} disabled={disabled} trigger={value ? knitLabel(catalogue, value) : <Placeholder>{placeholder}</Placeholder>} menuClassName="w-[150px]">
+      {(close) => {
+        const pick = (k: Knit | null) => () => {
+          onPick(k);
+          close();
+        };
+        return (
+          <>
+            {anyLabel && (
+              <Option selected={!value} onClick={pick(null)}>
+                {anyLabel}
+              </Option>
+            )}
+            {knits.map((k) => (
+              <Option key={k} selected={k === value} onClick={pick(k)}>
+                {knitLabel(catalogue, k)}
               </Option>
             ))}
           </>
