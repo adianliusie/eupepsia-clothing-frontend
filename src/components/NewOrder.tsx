@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { addStock, createOrder, getCatalogue, listCustomers, money, type Catalogue, type Customer, type Product } from "@/lib/api";
-import { Button, Input, Notice, Stepper, Swatch, attention } from "@/components/ui";
-import { Option, SearchIcon, ChevronIcon, menuPanel, useDismiss } from "@/components/Dropdown";
+import { Button, Input, Notice, PageHead, Stepper, Swatch } from "@/components/ui";
+import { CustomerPicker, type CustomerChoice } from "@/components/CustomerPicker";
+import { setCurrentUser, useCurrentUser } from "@/lib/currentUser";
 import { ColourMenu, FabricMenu, GarmentMenu, KnitMenu, SizeMenu } from "@/components/CatalogueMenus";
 import { GarmentPhoto } from "@/components/GarmentPhoto";
 import { GarmentIcon } from "@/components/GarmentIcon";
@@ -12,15 +13,13 @@ import { MILL, colourOf, fabricLabel, fabricsOf, fit, garmentsOf, knitsOf, sizes
 
 // A row starts empty and fills in left to right: garment, fabric, knit, colour, size. A knit that is the only option is picked for you.
 type Row = Choice & { key: number; garment: string | null; quantity: number; note: string; noteOpen: boolean; customer?: CustomerChoice | null };
-// A customer picked from the list has an id; a new one is just a name until the order creates it.
-type CustomerChoice = Pick<Customer, "first_name" | "last_name"> & { id?: string };
 
 const FIELDS = ["garment", "fabric", "knit", "colour", "size"] as const;
-// Desktop: one row. Phone: a card (photo | garment | remove, then fabric · knit, colour · size, then qty · price);
+// Desktop: one row. Phone: a card (garment | photo | note · remove, then fabric · knit · size, then colour · qty · price);
 // the wrappers below are `lg:contents`, so on desktop their children sit in this grid directly.
-const ROW_GRID = "lg:grid-cols-[44px_minmax(0,1fr)_96px_104px_minmax(0,1fr)_76px_80px_28px_72px_28px]";
+const ROW_GRID = "lg:grid-cols-[44px_minmax(0,1.9fr)_88px_100px_minmax(0,1fr)_74px_80px_28px_52px_28px]";
 // Stock: a customer per row in place of the price.
-const STOCK_GRID = "lg:grid-cols-[44px_minmax(0,1fr)_96px_104px_minmax(0,1fr)_76px_80px_28px_180px_28px]";
+const STOCK_GRID = "lg:grid-cols-[44px_minmax(0,1.9fr)_88px_100px_minmax(0,1fr)_74px_80px_28px_180px_28px]";
 
 let nextKey = Date.now(); // not 1, so a hot reload never reuses a key still on screen
 const emptyRow = (): Row => ({ key: nextKey++, garment: null, fabric: null, knit: null, colour: null, size: null, quantity: 1, note: "", noteOpen: false });
@@ -32,9 +31,8 @@ export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock";
   const router = useRouter();
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [customer, setCustomer] = useState<CustomerChoice | null>(null);
-  const [customerMissing, setCustomerMissing] = useState(false);
-  const [focusCustomer, setFocusCustomer] = useState(0);
+  // Orders are for whoever is using this browser (picked once, shown in the header).
+  const { user: customer, ready: userReady } = useCurrentUser();
   const [rows, setRows] = useState<Row[]>(() => [emptyRow()]);
   const [selected, setSelected] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -46,16 +44,8 @@ export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock";
       .catch((e) => setError(e.message));
     listCustomers()
       .catch((): Customer[] => [])
-      .then((list) => {
-        setCustomers(list);
-        if (stock) return;
-        // Pre-fill the last name used in this browser, refreshed from the list when it's there.
-        const last = readLastCustomer();
-        if (!last) return;
-        const known = list.find((c) => (last.id && c.id === last.id) || (c.first_name === last.first_name && c.last_name === last.last_name));
-        setCustomer((current) => current ?? known ?? last);
-      });
-  }, [stock]);
+      .then(setCustomers);
+  }, []);
 
   const garments = useMemo(() => (catalogue ? garmentsOf(catalogue) : []), [catalogue]);
   // Resolve each row's garment and product once per render, and what it still needs (in fill order).
@@ -70,6 +60,20 @@ export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock";
     ...(rows.length ? [] : ["an item"]),
     ...resolved.flatMap((x, i) => (x.missing.length ? [`${rows.length > 1 ? `item ${i + 1}` : "item"}: ${x.missing.join(", ")}`] : [])),
   ];
+
+  const noteButton = (r: Row, className: string) => (
+    <button
+      type="button"
+      aria-label={r.note ? "Edit note" : "Add a note"}
+      aria-expanded={r.noteOpen}
+      title={r.note || "Add a note"}
+      onClick={() => update(r.key, (row) => ({ ...row, noteOpen: !row.noteOpen }))}
+      className={`relative grid h-8 w-7 place-items-center rounded-lg hover:text-azure-deep ${r.noteOpen || r.note ? "text-azure-deep" : "text-muted"} ${className}`}
+    >
+      <NoteIcon />
+      {r.note && !r.noteOpen && <span className="absolute bottom-1 left-0.5 h-1.5 w-1.5 rounded-full bg-azure" />}
+    </button>
+  );
 
   function update(key: number, fn: (r: Row) => Row) {
     setSelected(key);
@@ -94,11 +98,7 @@ export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock";
 
   async function submit() {
     if (stock) return submitStock();
-    if (!customer) {
-      setCustomerMissing(true);
-      setFocusCustomer((n) => n + 1);
-      return setError(null);
-    }
+    if (!customer) return; // the form only shows once a name is chosen
     if (todo.length) return; // the footer already lists what is still needed
     setSubmitting(true);
     setError(null);
@@ -131,31 +131,31 @@ export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock";
 
   return (
     <>
-      {!stock && (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span id="name-label" className="text-[15px] font-medium">
-          Name:
-        </span>
-        <CustomerPicker
-          customers={customers}
-          value={customer}
-          onChange={(c) => {
-            setCustomer(c);
-            setCustomerMissing(false);
-            if (c) saveLastCustomer(c);
-          }}
-          invalid={customerMissing}
-          focusSignal={focusCustomer}
-        />
-      </div>
+      {!stock && userReady && customer && (
+        // Who's ordering is set once in this browser; changed from the name in the header.
+        <PageHead title={`Welcome, ${customer.first_name} ${customer.last_name}`} />
       )}
 
-      {!catalogue && !error && <p className="py-16 text-center text-[13.5px] text-muted">Loading catalogue…</p>}
+      {!stock && userReady && !customer && (
+        // No name yet: ask for one before showing the form.
+        <div className="mx-auto mt-6 flex max-w-[440px] flex-col items-center gap-2 rounded-xl border border-line px-6 py-10 text-center sm:mt-12">
+          <h1 className="text-[22px] font-semibold tracking-tight">Welcome</h1>
+          <p id="name-label" className="mb-4 text-[14.5px] text-muted">
+            Choose your name to start an order. This browser will remember you.
+          </p>
+          <div className="w-full text-left [&>div]:sm:w-full [&_label]:sm:w-full">
+            <CustomerPicker customers={customers} value={null} onChange={(c) => c && setCurrentUser(c)} invalid={false} focusSignal={0} />
+          </div>
+        </div>
+      )}
 
-      {catalogue && (
-        <div className="mt-6 flex flex-wrap items-start gap-8 lg:mt-7">
+      {!catalogue && !error && (stock || customer) && <p className="py-16 text-center text-[13.5px] text-muted">Loading catalogue…</p>}
+
+      {catalogue && (stock || (userReady && customer)) && (
+        <div className={`flex flex-wrap items-start gap-8 ${stock ? "mt-6 lg:mt-7" : "mt-1 lg:mt-2"}`}>
           <section className="flex min-w-0 flex-[999_1_680px] flex-col gap-6">
-            <div className="rounded-xl border border-line">
+            {/* Desktop: one table. Phones: each item is its own card, with a gap between them. */}
+            <div className="flex flex-col gap-3 lg:block lg:rounded-xl lg:border lg:border-line">
               <div className={`hidden ${grid} items-center gap-2.5 border-b border-line px-3.5 py-2.5 text-[11.5px] font-medium uppercase tracking-[0.05em] text-muted lg:grid`}>
                 <span />
                 <span>Garment</span>
@@ -172,9 +172,13 @@ export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock";
               {resolved.map(({ row: r, garment: g, product: p, next }) => (
                 <div
                   key={r.key}
-                  className={`grid grid-cols-[44px_minmax(0,1fr)_28px] items-center gap-2.5 border-b border-line px-3.5 py-3 lg:py-2.5 ${grid} ${r.key === preview?.row.key ? "bg-tint" : "bg-white"}`}
+                  className={`grid grid-cols-[minmax(0,1fr)_44px_auto] items-center gap-2.5 border-line px-3.5 py-3 max-lg:rounded-xl max-lg:border max-lg:shadow-[0_1px_2px_rgba(16,33,63,0.06)] lg:border-b lg:py-2.5 ${grid} ${
+                    // Phones: the card being edited gets a blue outline.
+                    r.key === preview?.row.key ? "bg-tint max-lg:border-azure/60 max-lg:ring-1 max-lg:ring-azure/25" : "bg-white max-lg:border-edge"
+                  }`}
                 >
-                  <button type="button" aria-label="Preview item" onClick={() => setSelected(r.key)} className="h-11 w-11 overflow-hidden rounded-lg">
+                  {/* Phones: the photo sits right of the garment, so every field starts at the same left edge. */}
+                  <button type="button" aria-label="Preview item" onClick={() => setSelected(r.key)} className="col-start-2 row-start-1 h-11 w-11 overflow-hidden rounded-lg lg:col-auto lg:row-auto">
                     {g ? (
                       <GarmentPhoto garment={g} fabric={r.fabric} colour={r.colour} className="h-11 w-11 object-[center_25%]" />
                     ) : (
@@ -190,7 +194,9 @@ export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock";
                     attention={next === "garment"}
                     onPick={(x) => x && update(r.key, (row) => settle({ ...row, garment: x.id }))}
                   />
-                  <div className="col-span-3 grid grid-cols-2 gap-2.5 lg:contents">
+                  {/* Phones: fabric · knit · size on one line (short values), then colour with qty, note and price. */}
+                  <div className="col-span-3 flex flex-wrap gap-2.5 lg:contents">
+                  <div className="min-w-0 w-[calc((100%-20px)/3)] flex-none lg:contents">
                   <FabricMenu
                     placeholder="Fabric"
                     value={r.fabric}
@@ -199,6 +205,8 @@ export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock";
                     attention={next === "fabric"}
                     onPick={(f) => update(r.key, (row) => settle({ ...row, fabric: f }))}
                   />
+                  </div>
+                  <div className="min-w-0 w-[calc((100%-20px)/3)] flex-none lg:contents">
                   <KnitMenu
                     catalogue={catalogue}
                     knits={g && r.fabric ? knitsOf(g, r.fabric) : []}
@@ -207,6 +215,8 @@ export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock";
                     attention={next === "knit"}
                     onPick={(k) => update(r.key, (row) => settle({ ...row, knit: k }))}
                   />
+                  </div>
+                  <div className="order-1 min-w-0 flex-1 basis-[120px] lg:contents">
                   <ColourMenu
                     placeholder="Colour"
                     catalogue={catalogue}
@@ -216,6 +226,8 @@ export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock";
                     attention={next === "colour"}
                     onPick={(c) => update(r.key, (row) => ({ ...row, colour: c }))}
                   />
+                  </div>
+                  <div className="min-w-0 w-[calc((100%-20px)/3)] flex-none lg:contents">
                   <SizeMenu
                     sizes={g ? sizesOf(g, r.fabric) : []}
                     value={r.size}
@@ -223,28 +235,21 @@ export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock";
                     attention={next === "size"}
                     onPick={(s) => update(r.key, (row) => ({ ...row, size: s }))}
                   />
-                  <div className="flex items-center gap-2.5 lg:contents">
+                  </div>
+                  <div className={`order-1 flex items-center gap-2.5 lg:contents ${stock ? "basis-full" : "flex-none"}`}>
                     <Stepper max={99} value={r.quantity} onChange={(quantity) => update(r.key, (row) => ({ ...row, quantity }))} />
-                    <button
-                      type="button"
-                      aria-label={r.note ? "Edit note" : "Add a note"}
-                      aria-expanded={r.noteOpen}
-                      title={r.note || "Add a note"}
-                      onClick={() => update(r.key, (row) => ({ ...row, noteOpen: !row.noteOpen }))}
-                      className={`relative grid h-8 w-7 place-items-center rounded-lg hover:text-azure-deep ${r.noteOpen || r.note ? "text-azure-deep" : "text-muted"}`}
-                    >
-                      <NoteIcon />
-                      {r.note && !r.noteOpen && <span className="absolute bottom-1 left-0.5 h-1.5 w-1.5 rounded-full bg-azure" />}
-                    </button>
+                    {noteButton(r, "max-lg:hidden")}
                     {stock ? (
                       <CustomerPicker customers={customers} value={r.customer ?? null} onChange={(c) => update(r.key, (row) => ({ ...row, customer: c }))} invalid={false} focusSignal={0} optional />
                     ) : (
-                      <span className={`ml-auto text-right text-[14.5px] font-semibold lg:ml-0 ${p ? "" : "text-muted/50"}`}>{p ? money(p.price * r.quantity) : "—"}</span>
+                      <span className={`min-w-6 text-right text-[14.5px] font-semibold ${p ? "" : "text-muted/50"}`}>{p ? money(p.price * r.quantity) : "—"}</span>
                     )}
                   </div>
                   </div>
 
+                  {/* Phones: the note and remove buttons share the garment line. */}
                   <div className="col-start-3 row-start-1 flex items-center justify-end lg:col-auto lg:row-auto">
+                    {noteButton(r, "lg:hidden")}
                     <button
                       type="button"
                       aria-label="Remove item"
@@ -273,7 +278,7 @@ export function NewOrder({ mode = "order", onDone }: { mode?: "order" | "stock";
               <button
                 type="button"
                 onClick={addRow}
-                className={`group flex w-full items-center gap-2.5 rounded-b-xl px-3.5 text-left hover:bg-tint ${rows.length ? "py-2.5" : "py-5"}`}
+                className={`group flex w-full items-center gap-2.5 px-3.5 text-left hover:bg-tint max-lg:rounded-xl max-lg:border max-lg:border-dashed max-lg:border-edge lg:rounded-b-xl ${rows.length ? "py-2.5" : "py-5"}`}
               >
                 <span className="grid h-11 w-11 flex-none place-items-center rounded-lg border border-dashed border-edge text-[22px] font-light leading-none text-azure-deep group-hover:border-azure group-hover:bg-white">
                   +
@@ -370,191 +375,6 @@ function Preview({ catalogue, garment, product, row, index }: { catalogue: Catal
         )}
       </div>
     </aside>
-  );
-}
-
-const initials = (c: CustomerChoice) => `${c.first_name[0] ?? ""}${c.last_name[0] ?? ""}`.toUpperCase();
-
-// The last name picked is remembered in this browser (a convenience, so storage failures are ignored).
-const LAST_CUSTOMER = "eupepsia:last-customer";
-function readLastCustomer(): CustomerChoice | null {
-  try {
-    const raw = localStorage.getItem(LAST_CUSTOMER);
-    return raw ? (JSON.parse(raw) as CustomerChoice) : null;
-  } catch {
-    return null;
-  }
-}
-function saveLastCustomer(c: CustomerChoice) {
-  try {
-    localStorage.setItem(LAST_CUSTOMER, JSON.stringify(c));
-  } catch {}
-}
-
-/**
- * "Name: [ Search or add a name ]". With no customer it's a search box; once chosen it shows the name in the
- * same field shape, and clicking it brings the search back.
- */
-function CustomerPicker({
-  customers,
-  value,
-  onChange,
-  invalid,
-  focusSignal,
-  optional,
-}: {
-  customers: Customer[];
-  value: CustomerChoice | null;
-  onChange: (c: CustomerChoice | null) => void;
-  invalid: boolean;
-  focusSignal: number;
-  optional?: boolean; // the compact per-row picker on Add stock: offers "No customer" and doesn't grab focus
-}) {
-  const [changing, setChanging] = useState(false); // a customer is set but the box is open to change it
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const [creating, setCreating] = useState<{ first: string; last: string } | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const showInput = !value || changing;
-
-  // Focus on load, and again when "Place order" finds no customer.
-  useEffect(() => {
-    if (optional) return;
-    const id = requestAnimationFrame(() => input.current?.focus());
-    return () => cancelAnimationFrame(id);
-  }, [focusSignal, optional]);
-  const box = optional ? "h-11 text-[14px]" : "h-12 sm:w-[360px] text-[16px]";
-
-  useDismiss(ref, open, () => {
-    setOpen(false);
-    setCreating(null);
-    setChanging(false);
-  });
-
-  const query = q.trim().toLowerCase();
-  const matches = customers.filter((c) => !query || `${c.first_name} ${c.last_name}`.toLowerCase().includes(query)).slice(0, 8);
-
-  function startCreate() {
-    const [first = "", ...rest] = q.trim().split(/\s+/);
-    setCreating({ first, last: rest.join(" ") });
-    setOpen(true);
-  }
-
-  function pick(c: CustomerChoice | null) {
-    onChange(c);
-    setOpen(false);
-    setQ("");
-    setCreating(null);
-    setChanging(false);
-  }
-
-  return (
-    <div ref={ref} className={`relative min-w-0 flex-1 ${optional ? "" : "sm:flex-none"}`}>
-      {!showInput && value ? (
-        <button
-          type="button"
-          aria-label={`Name: ${value.first_name} ${value.last_name}. Change`}
-          onClick={() => {
-            setChanging(true);
-            setOpen(true);
-            requestAnimationFrame(() => input.current?.focus());
-          }}
-          className={`flex ${box} w-full items-center gap-2.5 rounded-lg border border-edge bg-white px-3 text-left font-medium text-ink hover:border-ink focus:border-azure focus:outline-none focus:ring-1 focus:ring-azure`}
-        >
-          <span className="grid h-7 w-7 flex-none place-items-center rounded-full bg-sky text-[11px] font-semibold text-azure-deep">{initials(value)}</span>
-          <span className="min-w-0 flex-1 truncate">
-            {value.first_name} {value.last_name}
-          </span>
-          <ChevronIcon />
-        </button>
-      ) : (
-        <label
-          data-attention={!value && !invalid && !optional}
-          className={`flex ${box} w-full items-center gap-2.5 rounded-lg border bg-white px-3.5 focus-within:ring-1 ${attention} ${
-            invalid ? "border-danger ring-1 ring-danger focus-within:ring-danger" : "border-edge focus-within:border-azure focus-within:ring-azure"
-          }`}
-        >
-          <span className="text-muted">
-            <SearchIcon />
-          </span>
-          <input
-            ref={input}
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setCreating(null);
-              setOpen(true);
-            }}
-            onClick={() => setOpen(true)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (matches.length === 1) pick(matches[0]);
-                else if (!matches.length && query) startCreate();
-              }
-            }}
-            {...(optional ? { "aria-label": "Customer for this item" } : { "aria-labelledby": "name-label" })}
-            aria-invalid={invalid}
-            placeholder={optional ? "Stock" : "Search or add a name"}
-            className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted/80"
-          />
-        </label>
-      )}
-
-      {invalid && showInput && !open && <p className="mt-1.5 text-[13px] text-danger">Choose a name for this order.</p>}
-
-      {open && (
-        <div className={optional ? `${menuPanel.replace("left-0", "right-0")} w-[280px]` : `${menuPanel} w-full sm:w-[360px]`}>
-          {creating ? (
-            <form
-              className="flex flex-col gap-2.5 p-1.5"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (creating.first.trim() && creating.last.trim()) pick({ first_name: creating.first.trim(), last_name: creating.last.trim() });
-              }}
-            >
-              <span className="text-[13px] font-semibold">New customer</span>
-              <div className="grid grid-cols-2 gap-2">
-                <Input autoFocus placeholder="First name" value={creating.first} onChange={(e) => setCreating({ ...creating, first: e.target.value })} />
-                <Input placeholder="Last name" value={creating.last} onChange={(e) => setCreating({ ...creating, last: e.target.value })} />
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button variant="ghost" size="sm" onClick={() => setCreating(null)}>
-                  Back
-                </Button>
-                <Button type="submit" size="sm" disabled={!creating.first.trim() || !creating.last.trim()}>
-                  Use customer
-                </Button>
-              </div>
-            </form>
-          ) : (
-            <>
-              {optional && (
-                <Option selected={!value} onClick={() => pick(null)} className="mb-1 border-b border-line py-2 text-[14px]">
-                  No customer (free stock)
-                </Option>
-              )}
-              {matches.map((c) => (
-                <Option key={c.id} selected={value?.id === c.id} onClick={() => pick(c)} className="py-2 text-[14px]">
-                  <span className="grid h-[26px] w-[26px] flex-none place-items-center rounded-full bg-sky text-[10px] font-semibold text-azure-deep">{initials(c)}</span>
-                  {c.first_name} {c.last_name}
-                </Option>
-              ))}
-              {/* One line: why there's nothing to pick (if so) and the create action. */}
-              <div className={matches.length ? "mt-1 border-t border-line pt-1" : ""}>
-                <Option onClick={startCreate} className="py-2 text-[14px]">
-                  {!matches.length && (
-                    <span className="truncate font-normal text-muted">{query ? `No “${q.trim()}” yet` : "No names yet"}</span>
-                  )}
-                  <span className={`whitespace-nowrap text-azure-deep ${matches.length ? "" : "ml-auto"}`}>+ {query && matches.length ? `Create new “${q.trim()}”` : "Create new"}</span>
-                </Option>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-    </div>
   );
 }
 

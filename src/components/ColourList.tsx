@@ -49,7 +49,7 @@ export function ColourList() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search a colour code or name"
-            className={`${control} w-full max-w-[300px]`}
+            className={`${control} w-full sm:max-w-[300px]`}
           />
         }
       />

@@ -95,7 +95,7 @@ export function DispatchList() {
   return (
     <>
       <PageHead title="Dispatch" />
-      <p className="-mt-3 mb-5 max-w-[640px] text-[14px] text-muted">Tick what is going out, then create the sheet. Pieces only become delivered when the sheet is marked delivered after the drop-off.</p>
+      <p className="-mt-2 mb-5 max-w-[640px] text-[13.5px] text-muted md:-mt-3 md:text-[14px]">Tick what is going out, then create the sheet. Pieces only become delivered when the sheet is marked delivered after the drop-off.</p>
 
       {error && <Notice onClose={() => setError(null)}>{error}</Notice>}
       {created && (

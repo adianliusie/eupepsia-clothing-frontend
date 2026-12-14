@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { getCatalogue, linesOf, listItems, updateItems, type Catalogue, type Item, type Status } from "@/lib/api";
-import { Button, Modal, Notice, PageHead, StatusSelect, tab } from "@/components/ui";
+import { Button, FiltersButton, Modal, Notice, PageHead, StatusSelect, tab } from "@/components/ui";
 import { NewOrder } from "@/components/NewOrder";
 import { ItemLabel } from "@/components/ItemLabel";
 import { ColourMenu, FabricMenu, GarmentMenu, SizeMenu } from "@/components/CatalogueMenus";
@@ -80,6 +80,8 @@ export function StockList() {
     }
   }
 
+  const [showFilters, setShowFilters] = useState(false); // phones only
+  const filterCount = [garment, fabric, colour, size].filter(Boolean).length;
   const reserved = items?.filter((i) => i.customer).length ?? 0;
   // One row per garment, colour and size, whoever it is for.
   const lines = linesOf((items ?? []).filter((i) => hold === "All" || (hold === "Reserved") === Boolean(i.customer)), () => []);
@@ -116,17 +118,21 @@ export function StockList() {
             {t.label}
           </button>
         ))}
-        <span className="ml-auto flex gap-1">
+        {/* Phones: who it's for and the Filters button on a second line. */}
+        <span className="flex w-full items-center gap-1 lg:ml-auto lg:w-auto">
           {HOLDS.map((h) => (
             <button key={h} type="button" onClick={() => setHold(h)} className={tab(h === hold)}>
               {h}
             </button>
           ))}
+          <span className="ml-auto lg:hidden">
+            <FiltersButton size="sm" open={showFilters} count={filterCount} onClick={() => setShowFilters((o) => !o)} />
+          </span>
         </span>
       </div>
 
       {catalogue && (
-        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-[minmax(0,1.4fr)_120px_minmax(0,1.1fr)_104px]">
+        <div className={`${showFilters ? "grid" : "hidden"} mt-3 grid-cols-2 gap-2 lg:grid lg:grid-cols-[minmax(0,1.4fr)_120px_minmax(0,1.1fr)_104px]`}>
           <GarmentMenu garments={garments} value={garment} onPick={(g) => refine(g, choice)} placeholder="Any garment" anyLabel="Any garment" />
           <FabricMenu value={fabric} available={garment ? fabricsOf(garment) : FABRICS} onPick={(f) => refine(garment, { ...choice, fabric: f })} placeholder="Any fabric" anyLabel="Any fabric" />
           <ColourMenu

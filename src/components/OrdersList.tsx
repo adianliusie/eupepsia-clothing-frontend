@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { formatDate, getCatalogue, getOrder, linesOf, listOrders, money, updateStatus, type Catalogue, type Order, type OrderQuery, type Page, type Status } from "@/lib/api";
-import { Button, Notice, PageHead, StatusSelect, Swatch, control } from "@/components/ui";
+import { Button, FiltersButton, Notice, PageHead, StatusSelect, Swatch, control } from "@/components/ui";
 import { ColourMenu, FabricMenu, GarmentMenu, SizeMenu } from "@/components/CatalogueMenus";
 import { Dropdown, Option } from "@/components/Dropdown";
 import { FABRICS, allSizes, colourOf, fabricsOf, fit, garmentsOf, knitLabel, productByStyle, sizesOf, type Choice } from "@/lib/garments";
@@ -124,6 +124,8 @@ export function OrdersList() {
     }
   }
 
+  const [showFilters, setShowFilters] = useState(false); // phones only
+  const filterCount = [status !== OPEN, garmentId, fabric, colour, size].filter(Boolean).length;
   const filtersOn = Boolean(debouncedQ || customer || garmentId || fabric || colour || size);
   function clearFilters() {
     setQ("");
@@ -216,9 +218,14 @@ export function OrdersList() {
       />
 
       {catalogue && (
-        // One line on desktop: search, status, garment, fabric, colour, size, clear. Phones: search on its own, then two per row.
-        <div className="grid grid-cols-2 gap-2 border-y border-line py-2.5 lg:grid-cols-[minmax(170px,1.2fr)_124px_minmax(0,1.3fr)_124px_minmax(0,1fr)_112px_auto] [&>*:first-child]:col-span-2 lg:[&>*:first-child]:col-span-1">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or order number" className={control} />
+        // One line on desktop: search, status, garment, fabric, colour, size, clear.
+        // Phones: search and a Filters button; the rest opens below it, two per row.
+        <div className="border-y border-line py-2.5 lg:grid lg:grid-cols-[minmax(170px,1.2fr)_124px_minmax(0,1.3fr)_124px_minmax(0,1fr)_112px_auto] lg:gap-2">
+          <div className="flex gap-2 lg:contents">
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or order number" className={control} />
+            <FiltersButton open={showFilters} count={filterCount} onClick={() => setShowFilters((o) => !o)} />
+          </div>
+          <div className={`${showFilters ? "grid" : "hidden"} mt-2 grid-cols-2 gap-2 lg:contents`}>
           <Dropdown label="Status" trigger={<span className="truncate">{STATUS_TABS.find((x) => x.value === status)?.label ?? status}</span>} menuClassName="w-[160px]">
             {(close) =>
               STATUS_TABS.map((x) => (
@@ -255,6 +262,7 @@ export function OrdersList() {
           <Button variant="outline" onClick={clearFilters} disabled={!filtersOn}>
             Clear
           </Button>
+          </div>
         </div>
       )}
 

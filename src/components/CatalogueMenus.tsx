@@ -38,7 +38,7 @@ export function GarmentMenu({
   );
 
   return (
-    <Dropdown label="Garment" attention={attention} trigger={value ? <span className="line-clamp-2 leading-tight lg:line-clamp-1">{value.title}</span> : <Placeholder>{placeholder}</Placeholder>} menuClassName="w-[360px]">
+    <Dropdown label="Garment" attention={attention} trigger={value ? <span className="line-clamp-2 min-w-0 leading-tight lg:block lg:truncate">{value.title}</span> : <Placeholder>{placeholder}</Placeholder>} menuClassName="w-[360px]">
       {(close) => {
         const pick = (g: Garment | null) => () => {
           onPick(g);
@@ -199,7 +199,9 @@ export function ColourMenu({
       trigger={
         chosen ? (
           <>
-            <Swatch hex={chosen.hex} size={24} />
+            <span className="contents max-lg:[&>span]:!h-[18px] max-lg:[&>span]:!w-[18px]">
+              <Swatch hex={chosen.hex} size={24} />
+            </span>
             <span className="truncate">{chosen.name}</span>
           </>
         ) : (

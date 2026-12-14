@@ -90,10 +90,30 @@ export function StatusSelect({ value, onChange, busy, what }: { value: Status; o
 
 export function PageHead({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4 pb-6">
-      <h1 className="text-[32px] font-normal leading-[1.05] tracking-[-0.02em] md:text-[40px]">{title}</h1>
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pb-4 md:items-end md:pb-6">
+      <h1 className="text-[26px] font-normal leading-[1.1] tracking-[-0.02em] sm:text-[32px] md:text-[40px] md:leading-[1.05]">{title}</h1>
       {action}
     </div>
+  );
+}
+
+/** Phones: the filter dropdowns fold away behind this button; `count` is how many are set. Hidden on desktop. */
+export function FiltersButton({ open, count, onClick, size = "md" }: { open: boolean; count: number; onClick: () => void; size?: "md" | "sm" }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-expanded={open}
+      className={`inline-flex flex-none items-center gap-1.5 rounded-lg border px-3 font-medium lg:hidden ${size === "md" ? "h-11 text-[14px]" : "h-8 text-[13px]"} ${
+        open || count ? "border-ink text-ink" : "border-edge text-ink"
+      }`}
+    >
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
+        <path d="M2 4h12M4.5 8h7M7 12h2" />
+      </svg>
+      Filters
+      {count > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-azure px-1 text-[11px] font-semibold text-white">{count}</span>}
+    </button>
   );
 }
 
